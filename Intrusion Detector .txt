@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+from flask import Flask, render_template, request
+import requests
+
+app = Flask(__name__)
+
+# --- CONFIGURATION ---
+CORRECT_USERNAME = "admin"
+CORRECT_PASSWORD = "SecretPass"
+FAILURE_THRESHOLD = 3
+
+# Dictionary to track failed attempts per IP address
+failed_login_tracker = {}
+
+def send_telegram_alert(attacker_ip, total_attempts):
+    """Sends a formatted real-time security alert straight to your phone."""
+    message = f"""
+        🚨 *SECURITY ALERT: BRUTE-FORCE DETECTED*
+        ⚠️ *Target:* Flask Website Login Page
+        🌐 *Attacker IP:* `{attacker_ip}`
+        🛑 *Failed Attempts:* {total_attempts}
+        ⚡ *Action Taken:* IP address blocked."""
+    
+    # Telegram API URL
+    telegram_url = f"https://api.telegram.org/bot{your bot token}/sendMessage"
+    
+    payload = {
+        "chat_id": {your chat id},
+        "text": message,
+        "parse_mode": "Markdown"
+    }
+    
+    try:
+        # Fire the request across the internet to Telegram
+        response = requests.post(telegram_url, data=payload)
+        if response.status_code == 200:
+            print("[✓] Success: Telegram alert sent!")
+        else:
+            print(f"[X] Telegram Error Code: {response.status_code}")
+    except Exception as e:
+        print(f"[X] Network error connecting to Telegram: {e}")
+
+
+# --- HOME / LOGIN PAGE ROUTE ---
+@app.route("/", methods=["GET", "POST"])
+def login():
+    user_ip = request.remote_addr
+    error_msg = None
+
+    if request.method == "POST":
+        username_input = request.form.get("username")
+        password_input = request.form.get("password")
+
+        # BANNED CHECK
+        if failed_login_tracker.get(user_ip, 0) >= FAILURE_THRESHOLD:
+            return "<h1>🛑 ACCESS DENIED</h1><p>Your IP has been blocked. Telegram notification sent to admin.</p>", 403
+
+        if username_input == CORRECT_USERNAME and password_input == CORRECT_PASSWORD:
+            failed_login_tracker[user_ip] = 0
+            return """
+            <h1>🔓 Access Granted! Welcome to the Secret Vault</h1>
+            <img src="https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=500" alt="Success">
+            <br><br><a href="/">Log Out</a>
+            """
+        else:
+            failed_login_tracker[user_ip] = failed_login_tracker.get(user_ip, 0) + 1
+            strikes = failed_login_tracker[user_ip]
+            
+            print(f"[⚠️ WARNING] Failed login attempt from IP: {user_ip} (Strike {strikes}/{FAILURE_THRESHOLD})")
+            
+            if strikes >= FAILURE_THRESHOLD:
+                print(f"[🚨 CRITICAL] Sending Telegram notification...")
+                # TRIGGER THE TELEGRAM ALERT MODIFICATION HERE
+                send_telegram_alert(user_ip, strikes)
+                error_msg = "Account locked. Too many failed attempts."
+            else:
+                error_msg = f"Invalid Credentials. You have {FAILURE_THRESHOLD - strikes} attempts remaining."
+
+    return render_template("login.html", error=error_msg)
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000, debug=True)
